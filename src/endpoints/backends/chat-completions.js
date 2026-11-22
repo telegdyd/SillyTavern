@@ -54,6 +54,8 @@ import {
     addReasoningContentToToolCalls,
     cachingSystemPromptForOpenRouter,
     addOpenRouterSignatures,
+    removeOpenRouterSignatures,
+    isOpenRouterEncryptedReasoningError,
 } from '../../prompt-converters.js';
 
 import { readSecret, SECRET_KEYS } from '../secrets.js';
@@ -2690,7 +2692,23 @@ router.post('/generate', async function (request, response) {
 
         console.debug('Chat Completion request:', requestBody);
 
-        const fetchResponse = await fetch(endpointUrl, config);
+        let fetchResponse = await fetch(endpointUrl, config);
+
+        // OpenRouter only sends encrypted reasoning to the provider that made it.
+        // If the provider settings rule that provider out, try again without it.
+        if (
+            request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENROUTER
+            && fetchResponse.status === 400
+            && Array.isArray(requestBody.messages)
+            && requestBody.messages.some(m => m && Object.hasOwn(m, 'reasoning_details'))
+        ) {
+            const errorData = tryParse(await fetchResponse.clone().text());
+            if (isOpenRouterEncryptedReasoningError(errorData) && removeOpenRouterSignatures(requestBody.messages)) {
+                console.warn('OpenRouter cannot route the encrypted reasoning with the current provider settings. Sending again without it.');
+                config.body = JSON.stringify(requestBody);
+                fetchResponse = await fetch(endpointUrl, config);
+            }
+        }
 
         if (request.body.stream) {
             console.info('Streaming request in progress');

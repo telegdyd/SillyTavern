@@ -1449,3 +1449,40 @@ export function addOpenRouterSignatures(messages, model) {
         }
     }
 }
+
+/**
+ * Removes encrypted reasoning details added by addOpenRouterSignatures.
+ * @param {object[]} messages Array of messages
+ * @returns {boolean} True if any reasoning details were removed
+ */
+export function removeOpenRouterSignatures(messages) {
+    if (!Array.isArray(messages)) {
+        return false;
+    }
+
+    let removed = false;
+    for (const message of messages) {
+        if (message && Object.hasOwn(message, 'reasoning_details')) {
+            delete message.reasoning_details;
+            removed = true;
+        }
+    }
+    return removed;
+}
+
+/**
+ * Checks if an OpenRouter error says that no allowed provider can accept the encrypted reasoning in the request.
+ * @param {any} errorData Parsed error response
+ * @returns {boolean} True if the request should be retried without encrypted reasoning
+ */
+export function isOpenRouterEncryptedReasoningError(errorData) {
+    const error = errorData?.error;
+    if (!error) {
+        return false;
+    }
+    const failedStep = String(error.metadata?.failed_routing_step ?? '');
+    if (/encrypted payload/i.test(failedStep)) {
+        return true;
+    }
+    return /encrypted reasoning/i.test(String(error.message ?? ''));
+}
